@@ -81,12 +81,12 @@ func DefaultConfig() Config {
 		WAFRedirectURL:    "https://www.waf.com",
 
 		// Body 扫描控制默认值（对应 Lua config.lua 默认值）
-		MultipartStreamingCheck: "off",   // 默认关闭：multipart 只做 filename 检查，跳过 raw body 流式扫描
+		MultipartStreamingCheck: "on",    // 默认开启：multipart body 与非 multipart 一样参与流式扫描
 		UploadFilenameScanLimit: 0,       // 0 = 扫描整个上传临时文件
-		PostBodyScanLimit:       2097152, // 2MB：超过此值直接拦截
+		PostBodyScanLimit:       8388608, // 8MB：超过此值直接拦截（日常上传全覆盖，更大文件按域在 domain.json 调整）
 
 		MatchCache: "on", // 分段匹配缓存默认开启（config_match_cache）
 
-		ScoreBlockThreshold: 0, // 组合规则 SCORE 默认只记分不拦截
+		ScoreBlockThreshold: 30, // 组合规则 SCORE 拦截阈值：默认分 10，同一请求 3 个独立弱信号聚合才拦
 	}
 }

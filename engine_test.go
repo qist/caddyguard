@@ -121,6 +121,7 @@ func TestComboScoreThreshold(t *testing.T) {
 func TestComboBodyLimit(t *testing.T) {
 	g := newComboTestGuard(t, `{"id":"body","if":{"cond":"body","op":"re","value":"secret"},"action":"BLOCK"}`)
 	cfg := DefaultConfig()
+	cfg.PostBodyScanLimit = 2097152 // 显式钉住 combo body 上限, 不随 DefaultConfig 变化
 
 	body := strings.Repeat("a", 1024) + "secret"
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
@@ -132,7 +133,7 @@ func TestComboBodyLimit(t *testing.T) {
 		t.Fatalf("body not restored after scan: len=%d err=%v", len(restored), err)
 	}
 
-	large := strings.Repeat("a", comboBodyLimit+1)
+	large := strings.Repeat("a", 2097152+1)
 	r = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(large))
 	if !runComboRequest(g, cfg, r) {
 		t.Fatal("truncated body with BLOCK rule must fail closed")

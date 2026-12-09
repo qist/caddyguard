@@ -19,11 +19,11 @@
     "referer_check": "off",
     "file_upload_check": "on",
     "bodyless": "on",
-    "multipart_streaming_check": "off",
+    "multipart_streaming_check": "on",
     "upload_filename_scan_limit": 0,
-    "post_body_scan_limit": 2097152,
+    "post_body_scan_limit": 8388608,
     "match_cache": "on",
-    "score_block_threshold": 0,
+    "score_block_threshold": 30,
     "waf_output": "html",
     "waf_redirect_url": "https://www.caddyguard.com"
 }

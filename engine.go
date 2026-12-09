@@ -37,7 +37,8 @@ import (
 
 const (
 	comboRuleFile   = "combo.jsonl"
-	comboBodyLimit  = 2 * 1024 * 1024
+	// comboBodyLimitFor 返回 combo body 读取上限: 跟随 post_body_scan_limit (与 post.rule 扫描上限一致)
+	// comboBodyLimit 已移除固定 2MB 常量, 上限由 cfg.PostBodyScanLimit 决定 (默认 8MB, <=0 回退 2MB)
 	comboMaxDepth   = 16
 	comboTagBlock   = "Combo_BLOCK"
 	comboTagLog     = "Combo_LOG"
@@ -779,7 +780,7 @@ func (g *Guard) comboFieldValue(r *http.Request, cfg Config, field string) (stri
 		v, ok := headerFirst(r.Header, "Cookie")
 		return v, ok, true
 	case "body":
-		data, complete, ok := comboReadBody(r)
+		data, complete, ok := comboReadBody(r, comboBodyLimitFor(cfg))
 		if !ok {
 			return "", false, false
 		}
@@ -810,8 +811,17 @@ func headerFirst(h http.Header, name string) (string, bool) {
 	return values[0], true
 }
 
-// comboReadBody 读取前 2 MiB 并把完整 body 恢复到 r.Body，供后续传统检测使用
-func comboReadBody(r *http.Request) ([]byte, bool, bool) {
+// comboBodyLimitFor 返回 combo body 读取上限 (字节): 跟随 post_body_scan_limit, <=0 回退 2MB
+func comboBodyLimitFor(cfg Config) int64 {
+	if cfg.PostBodyScanLimit <= 0 {
+		return 2097152
+	}
+	return cfg.PostBodyScanLimit
+}
+
+// comboReadBody 读取 body 前 limit 字节并把完整 body 恢复到 r.Body，供后续传统检测使用
+func comboReadBody(r *http.Request, limit int64) ([]byte, bool, bool) {
+	l := int(limit)
 	st := comboStateOf(r)
 	if st.bodyRead {
 		return st.body, st.bodyFull, st.bodyOK
@@ -823,13 +833,13 @@ func comboReadBody(r *http.Request) ([]byte, bool, bool) {
 		st.bodyOK = true
 		return st.body, true, true
 	}
-	buf := make([]byte, comboBodyLimit+1)
+	buf := make([]byte, l+1)
 	n, err := io.ReadFull(r.Body, buf)
 	complete := false
 	switch {
 	case err == nil:
 		complete = false
-		n = comboBodyLimit + 1
+		n = l + 1
 	case err == io.EOF || err == io.ErrUnexpectedEOF:
 		complete = true
 	default:
@@ -849,8 +859,8 @@ func comboReadBody(r *http.Request) ([]byte, bool, bool) {
 		closer: r.Body,
 	}
 	data := prefix
-	if !complete && len(data) > comboBodyLimit {
-		data = data[:comboBodyLimit]
+	if !complete && len(data) > l {
+		data = data[:l]
 	}
 	st.body = append([]byte(nil), data...)
 	st.bodyFull = complete

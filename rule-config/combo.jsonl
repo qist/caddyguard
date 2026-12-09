@@ -43,6 +43,25 @@
 # CVE-2026-126714: phpAfterShell 会话文件部分覆写, 远程塑形入口为 session.upload_progress
 {"id":"CVE-2026-126714 phpAfterShell upload progress","if":["AND",{"cond":"method","op":"eq","value":"POST"},{"cond":"content_type","op":"contains","value":"multipart/form-data","icase":true},{"cond":"body","op":"re","value":"(?i)name\\s*=\\s*\"?PHP_SESSION_UPLOAD_PROGRESS\\b"}],"action":"BLOCK"}
 
+# ===== 2026-12 CVE 虚拟补丁 =====
+# CVE-2026-125615: Movable Type 安装向导 mt-wizard.cgi OS 命令注入 (未认证, 在野利用)
+# 官方 workaround 即移除该脚本; 安装完成后任何对 mt-wizard.cgi 的访问都视为攻击
+{"id":"CVE-2026-125615 Movable Type wizard","if":["AND",{"cond":"uri","op":"contains","value":"mt-wizard.cgi"}],"action":"BLOCK"}
+# CVE-2026-142685: Essential Widgets <= 3.2.1 [ew-tags] 短代码 callable 注入 -> wp_set_auth_cookie 管理员接管
+# 查询串出现该短代码属性名即为攻击 (正常前端请求不会携带小部件配置名);
+# body 形态限定已知的 wp_set_auth_cookie 矢量, 避免误拦管理员保存小部件配置的请求
+{"id":"CVE-2026-142685 Essential Widgets callback","if":["OR",{"cond":"args","op":"contains","value":"topic_count_scale_callback"},{"cond":"body","op":"re","value":"(?i)topic_count_scale_callback[^a-z0-9_]*wp_set_auth_cookie"}],"action":"BLOCK"}
+# CVE-2026-137330: vBulletin BBCode 附件解析 PHP 对象注入 (vBulletin2Shell, 未认证 RCE, PoC 公开)
+# 已知入口 POST /ajax/render/contententry_editor, 反序列化 sink 亦可经其他路由/字段到达;
+# 序列化对象标记 O:<len>:" 为必需利用成分, URL 编码形态 O%3A<len>%3A%22 一并覆盖
+{"id":"CVE-2026-137330 vBulletin2Shell","if":["AND",{"cond":"method","op":"eq","value":"POST"},{"cond":"body","op":"re","value":"(?i)o(?:%3a|:)\\d+(?:%3a|:)(?:%22|\")"},["OR",{"cond":"uri","op":"re","value":"(?i)/ajax/render/contententry_editor(?:/|$)"},{"cond":"body","op":"contains","value":"conversation[attachments]"}]],"action":"BLOCK"}
+# CVE-2026-125812: WP Rocket < 3.24.2 路径穿越写文件 RCE (未认证, 在野批量利用)
+# 拦截注入步: 未认证 beacon 提交携带 preload_fonts, 其 URL 内嵌双斜杠伪 Google Fonts 标记
+# (非 scheme 位置的 //fonts.googleapis.com) 是绕过 is_google_font_url() 的必需成分
+# 注: RE2 (CaddyGuard) 无 lookbehind, 用消费字符等价式保持双引擎单一规则源:
+#     [^:] 排除 scheme 位置的 "//fonts", 编码形态 [^aA] 排除合法 "%3a%2f%2ffonts" 的尾巴
+{"id":"CVE-2026-125812 WP Rocket beacon","if":["AND",{"cond":"method","op":"eq","value":"POST"},{"cond":"uri","op":"re","value":"(?i)/wp-admin/admin-ajax\\.php(?:/|$)"},{"cond":"body","op":"re","value":"(?i)(?:^|&)action=rocket_beacon(?:&|$)"},{"cond":"body","op":"contains","value":"preload_fonts"},{"cond":"body","op":"re","value":"(?i)(?:^|[^:])//fonts\\.googleapis\\.com|(?:^|[^aA])%2f%2ffonts\\.googleapis\\.com"}],"action":"BLOCK"}
+
 # ===== 组合规则示例 (默认注释, 取消注释即启用) =====
 # 示例 1: 扫描器 UA 命中且访问 /api/ 前缀 -> 拦截
 # {"id":"scanner-ua-on-api","if":["AND","user_agent",{"cond":"uri","op":"prefix","value":"/api/"}],"action":"BLOCK"}

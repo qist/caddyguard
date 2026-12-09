@@ -75,7 +75,7 @@ func (g *Guard) postAttackCheck(w http.ResponseWriter, r *http.Request, cfg Conf
 	// 超过此值的非 multipart body 直接拦截，避免只扫前半段后误放行
 	postBodyScanLimit := cfg.PostBodyScanLimit
 	if postBodyScanLimit <= 0 {
-		postBodyScanLimit = 2097152 // 2MB 默认
+		postBodyScanLimit = 8388608 // 8MB 默认 (对齐 DefaultConfig)
 	}
 
 	// body 超限统一拦截: 非 multipart 与 multipart 流式扫描均适用 (对齐 Lua 修复后语义),

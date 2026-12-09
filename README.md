@@ -231,11 +231,11 @@ caddy run --config /etc/caddy/caddy.json
 | `referer_check` | string | `"off"` | Referer 检测开关 |
 | `file_upload_check` | string | `"on"` | 文件上传扩展名检测开关 |
 | `bodyless` | string | `"on"` | bodyless 方法跳过开关。`"on"`（默认）= GET/HEAD/OPTIONS 跳过 body/post/file_upload 检测（更低延迟）；`"off"` = 所有方法都扫描 body（更严格，延迟更高） |
-| `multipart_streaming_check` | string | `"off"` | multipart body 流式内容扫描开关（`post.rule`）。默认 `off`，关闭时仍保留文件名扩展名检查 |
+| `multipart_streaming_check` | string | `"on"` | multipart body 流式内容扫描开关（`post.rule`）。默认 `on`，关闭时仍保留文件名扩展名检查 |
 | `upload_filename_scan_limit` | int | `0` | multipart 文件名扫描上限（字节）。`0`=扫描整个文件；正整数=只扫描前 N 字节 |
-| `post_body_scan_limit` | int | `2097152` | 非 multipart body 扫描上限（字节）。超过此值直接拦截，避免部分扫描后误放行 |
+| `post_body_scan_limit` | int | `8388608` | body 扫描上限（字节）：post 超限拒绝与 combo body 读取上限共用此值。超过此值直接拦截，避免部分扫描后误放行 |
 | `match_cache` | string | `"on"` | 有界分段匹配缓存开关（热点区 3072 + 暂存区 1024）。`"on"`（默认）= 缓存小输入（≤512B）匹配结果加速重复检测，缓存只优化检测速度、绝不改变检测结果；`"off"` = 每次完整规则检测（A/B 一致性测试用）。**注意**：缓存为进程级共享（key 不含域名），此开关仅由 `config.json` 全局配置生效，不支持 `domain.json` 域名级覆盖 |
-| `score_block_threshold` | int | `0` | 组合规则 `SCORE` 累计拦截阈值：`0`=只记分不拦截；`1`=开启拦截（任意 SCORE 命中即拦，等价开关）；`>1`=同一请求累计达到该分值才拦。支持域名级覆盖 |
+| `score_block_threshold` | int | `30` | 组合规则 `SCORE` 累计拦截阈值：默认分 10，同一请求约 3 个独立弱信号聚合才拦；`0`=只记分不拦截；`1`=任意 SCORE 命中即拦（等价开关）；`>1`=同一请求累计达到该分值才拦。支持域名级覆盖 |
 | `waf_output` | string | `"html"` | 拦截响应模式：`"html"` 返回拦截页面，`"redirect"` 302 跳转 |
 | `waf_redirect_url` | string | - | `waf_output` 为 redirect 时的跳转 URL |
 
@@ -528,8 +528,8 @@ YandexBot
 {"id":"sqli-plus-rce","if":["AND","url_args","post"],"action":"SCORE","score":30}
 ```
 
-- `SCORE` 累计到 `score_block_threshold`：`0`（默认）= 只记分；`1` = 任意 SCORE 命中即拦（等价开关）；`>1` = 累计达到才拦。支持 `domain.json` 域名级覆盖。
-- 阻断规则遇到无法判定的条件（检测器异常、请求体超过 2 MiB 等）采取 **fail-closed**：记录 `Combo_INDETERMINATE` 并拦截。因此 **大于 2 MiB 的 POST/上传会被组合规则拦截**，与 nginxguard 一致；引擎 body 上限固定 2 MiB，不随 `post_body_scan_limit` 变化。
+- `SCORE` 累计到 `score_block_threshold`：默认 `30`（默认分 10，同一请求约 3 个独立弱信号聚合才拦）；`0` = 只记分；`1` = 任意 SCORE 命中即拦（等价开关）；`>1` = 累计达到才拦。支持 `domain.json` 域名级覆盖。
+- 阻断规则遇到无法判定的条件（检测器异常、请求体超过 `post_body_scan_limit` 等）采取 **fail-closed**：记录 `Combo_INDETERMINATE` 并拦截。因此 **大于 `post_body_scan_limit`（默认 8MB）的 POST/上传会被组合规则拦截**，与 nginxguard 一致；组合引擎 body 上限随 `post_body_scan_limit` 变化，与 post 扫描上限一致。
 - 内联 `re` 在加载期用 Go RE2 预编译，非法正则/`flags` 的整条规则会被记录错误并丢弃；注意 RE2 不支持 PCRE 的回溯引用/lookaround。
 - 内联条件默认忽略大小写：`re` 默认 `(?i)`，`contains`/`prefix` 默认忽略，`eq` 除 `method`/`protocol` 外默认忽略；`re` 用 `flags`（不含 `i`）或 `case_sensitive:true` 关闭，其余用 `icase:false` 关闭。
 - `NOT` 子树不允许包含 L1 检测器，避免“检查关闭/跳过”被取反成命中。

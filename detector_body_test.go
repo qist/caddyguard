@@ -69,6 +69,8 @@ func newBodyTestGuard(t *testing.T, streamingOn bool) *Guard {
 		"post_check":                "on",
 		"file_upload_check":         "on",
 		"multipart_streaming_check": streaming,
+		// 显式钉住扫描上限, 不随 DefaultConfig 变化 (默认已升为 8MB, 测试体量按 2MB 设计)
+		"post_body_scan_limit": 2097152,
 	}, map[string]string{
 		"post.rule":    "unionselect\n",
 		"fileext.rule": ".php\n",
