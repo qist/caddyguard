@@ -1,7 +1,7 @@
-# NginxGuard / CaddyGuard 组合规则 (JSONL: 一行一条 JSON, # 开头为注释)
+# NginxGuard 组合规则 (JSONL: 一行一条 JSON, # 开头为注释)
 # 三层模型: L1 基础检测器 -> L2 组合表达式 -> L3 动作
 #
-# L1 检测器名 (每次请求最多执行一次, 组合规则只是复用结果):
+# L1 检测器名 (由 access.lua 注册, 每次请求最多执行一次, 组合规则只是复用结果):
 #   url  url_args  post  header  cookie  user_agent  referer  file_upload
 #   cc   black_ip  dynamic_black_ip
 #
@@ -22,13 +22,13 @@
 #   BLOCK     记录日志并拦截
 #   LOG       只记录日志, 继续后续检测
 #   ALERT     记录告警日志, 继续后续检测
-#   SCORE     累计分值, 达到 score_block_threshold 后拦截
+#   SCORE     累计分值, 达到 config_score_block_threshold 后拦截
 #             阈值 0=只记分不拦; 1=任意 SCORE 命中即拦(等价开关); >1=累计达到才拦
 #   CHALLENGE 复用统一输出配置 (config_waf_output / config_waf_redirect_url),
 #             与 BLOCK 输出一致, 仅日志标签不同; 接入独立挑战页时再扩展
 #
 # 规则按文件顺序执行; 建议先写便宜条件 (uri/method/protocol), 再写需要读 body 的表达式。
-# 修改后自动热加载 (CaddyGuard 2s / NginxGuard 10s), 无需 reload。
+# 修改后 10 秒内热加载, 无需改 Lua / reload。
 
 # ===== 2026-11 CVE 虚拟补丁 =====
 # CVE-2026-119977: WordPress Core 升级窗口期 staging 路径 RCE
@@ -61,6 +61,27 @@
 # 注: RE2 (CaddyGuard) 无 lookbehind, 用消费字符等价式保持双引擎单一规则源:
 #     [^:] 排除 scheme 位置的 "//fonts", 编码形态 [^aA] 排除合法 "%3a%2f%2ffonts" 的尾巴
 {"id":"CVE-2026-125812 WP Rocket beacon","if":["AND",{"cond":"method","op":"eq","value":"POST"},{"cond":"uri","op":"re","value":"(?i)/wp-admin/admin-ajax\\.php(?:/|$)"},{"cond":"body","op":"re","value":"(?i)(?:^|&)action=rocket_beacon(?:&|$)"},{"cond":"body","op":"contains","value":"preload_fonts"},{"cond":"body","op":"re","value":"(?i)(?:^|[^:])//fonts\\.googleapis\\.com|(?:^|[^aA])%2f%2ffonts\\.googleapis\\.com"}],"action":"BLOCK"}
+
+# ===== 2026-12-08 CVE-2026-142748 NemesIIS (IIS/ASP.NET pre-auth RCE, CVSS 9.8, PoC 公开且在野利用) =====
+# 利用链: >259 字符 URL + /.../ 多点段绕过路径保护直达 WinSxS 内置 .aspx + cookieless 会话
+# token /(X(...))/ 与 ...? 序列触发 aspnet_filter 指针错位 + 编码引号/行分隔符打破编译指令注入代码
+# 注: URI 条件取自 nginx $uri / Go r.URL.Path (均已解码), 编码与字面形态一并覆盖
+{"id":"CVE-2026-142748 NemesIIS aspx multidot traversal","if":["AND",{"cond":"uri","op":"contains","value":".aspx"},{"cond":"uri","op":"contains","value":"/.../"}],"action":"BLOCK"}
+{"id":"CVE-2026-142748 NemesIIS cookieless token","if":["AND",{"cond":"uri","op":"re","value":"(?i)/\\(x\\("},{"cond":"uri","op":"contains","value":"..."}],"action":"BLOCK"}
+{"id":"CVE-2026-142748 NemesIIS encoded breakout","if":["AND",{"cond":"uri","op":"contains","value":".aspx"},{"cond":"uri","op":"re","value":"(?i)%22|%27|%0a|%0d|%2522|%250a|%250d|%u0022|%u0027|%u000a|%u000d|\n|\r|\"|'"}],"action":"BLOCK"}
+# ===== 2026-12-10 CVE-2026-105519 (IIS Forms Authentication 绕过, Critical, 在野零日利用, OOB 补丁) =====
+# 签名取自微软官方 Azure WAF 缓解规则: URL 路径含 cookieless 会话 token /(x( 与 ../? 穿越序列
+# (UrlDecode+Lowercase 变换; 本引擎 uri cond 已是解码后路径, (?i) 等价)
+{"id":"CVE-2026-105519 IIS auth bypass","if":["AND",{"cond":"uri","op":"re","value":"(?i)^[^?]*[/\\\\][(][a-z][(][^?]*[/\\\\][.][.]([?]|%3f)"}],"action":"BLOCK"}
+# ===== 2026-12-13 CVE-2026-146604 CRMEB 4.4.2-6.0.0 未认证 SQL 注入 (报错注入, high, nuclei 模板公开) =====
+# GET /api/store_list 的 latitude/longitude 参数报错注入 (updatexml/extractvalue); 正常坐标参数为数字,
+# 函数调用必为攻击, 端点锚定零误伤; 布尔注入变体由 args.rule 通用 sqli 规则兜底
+{"id":"CVE-2026-146604 CRMEB store_list sqli","if":["AND",{"cond":"uri","op":"contains","value":"/api/store_list"},{"cond":"args","op":"re","value":"(?i)updatexml\\s*\\(|extractvalue\\s*\\(|concat\\s*\\(\\s*0x7e"}],"action":"BLOCK"}
+# ===== 2026-12-09 CVE-2026-89283 WP Posts Password Batch Manager <=1.1 (未认证批量改密, 无修复版本) =====
+# 签名取自 WPScan 官方 PoC: 未认证 POST admin-post.php 批量覆写全站文章密码
+# 注意: 该操作与插件管理员合法的批量设置功能请求相同, 无法区分, 拦截会使该插件的管理功能失效
+# (插件无修复版本, 虚拟补丁为唯一缓解; 使用该插件正常功能的站点需升级插件或接受此限制)
+{"id":"CVE-2026-89283 wppbm bulk password rewrite","if":["AND",{"cond":"uri","op":"contains","value":"/wp-admin/admin-post.php"},{"cond":"body","op":"contains","value":"option_page=wppbm_general"},{"cond":"body","op":"contains","value":"wppbm_general[add_to_all]=on"}],"action":"BLOCK"}
 
 # ===== 组合规则示例 (默认注释, 取消注释即启用) =====
 # 示例 1: 扫描器 UA 命中且访问 /api/ 前缀 -> 拦截
